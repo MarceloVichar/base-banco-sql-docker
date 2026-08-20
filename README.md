@@ -4,35 +4,50 @@ Ambiente pré-configurado com **Docker**, **MySQL 8**, **phpMyAdmin** e **Excali
 
 ---
 
-## 🚀 Instalação e Inicialização
+> [!IMPORTANT]
+> ### ⚠️ Você ainda NÃO tem o Docker instalado na máquina?
+> Se você está em um computador novo, no laboratório ou no seu notebook pessoal com **Ubuntu / Linux Mint** e ainda não possui o Docker e Docker Compose instalados, você **DEVE** executar o script de instalação automatizada antes de tentar rodar o projeto.
 
-### 1. Instalação do Docker (Comando único para Ubuntu / Linux Mint)
+---
 
-Se você ainda não tem o Docker instalado na máquina, execute este comando único no terminal:
+## ⚡ Passo 1: Instalação e Configuração do Docker (Apenas 1 vez por máquina)
+
+Escolha **uma das duas formas** abaixo para instalar e configurar tudo automaticamente:
+
+### Opção A: Comando único direto da internet (Mais rápido)
+Abra o terminal e execute:
 
 ```bash
 curl -fsSL https://raw.githubusercontent.com/MarceloVichar/base-banco-sql-docker/main/setup.sh | bash
 ```
 
-> **Nota:** O script verifica automaticamente o que já está instalado (pulando o que não precisa), instala os pacotes oficiais do Docker Engine + Docker Compose, configura as permissões de usuário e valida o funcionamento.
+### Opção B: Executar o arquivo local (Se você já clonou este repositório)
+Se você já clonou ou baixou os arquivos, é necessário conceder permissão de execução ao script antes de rodar:
 
-Se já tiver clonado este repositório, você também pode executar:
 ```bash
+# 1. Conceder permissão de execução ao script
+chmod +x setup.sh
+
+# 2. Executar o instalador
 ./setup.sh
 ```
 
+### 🔑 O que o script faz e como funcionam as permissões:
+- **Verificações inteligentes:** Se o Docker já estiver instalado e funcionando, ele pula as etapas de download e apenas valida o ambiente.
+- **Permissão de usuário (Grupo Docker):** O script adiciona automaticamente o seu usuário ao grupo `docker`. Isso permite que você execute comandos como `docker compose up -d` **sem precisar de `sudo`**.
+- **Aplicar permissão:** Se o instalador solicitar, basta rodar `newgrp docker` no terminal ou fazer logout/login na sua conta do sistema.
+
 ---
 
-### 2. Subir os serviços
+## 🚀 Passo 2: Subir o Banco TechStore e Serviços
 
-Para iniciar o banco de dados TechStore e o phpMyAdmin:
+Com o Docker instalado, dentro da pasta do projeto, execute:
 
 ```bash
 docker compose up -d
 ```
 
-### 3. Parar os serviços
-
+### Parar os serviços
 Para parar os containers sem perder suas alterações ou dados criados em aula:
 
 ```bash
