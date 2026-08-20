@@ -1,13 +1,13 @@
 #!/usr/bin/env bash
 #
-# setup.sh — Instalação automatizada de Docker Engine + Docker Compose
-#             para Linux Mint (baseado em Ubuntu/Debian)
+# setup.sh — Instalação e configuração automatizada do Docker Engine + Docker Compose
+#             Suporta: Ubuntu, Linux Mint, Debian, Pop!_OS e derivados
 #
-# Uso:  chmod +x setup.sh && ./setup.sh
+# Pode ser executado localmente:
+#   chmod +x setup.sh && ./setup.sh
 #
-# Execute apenas uma vez por máquina. Após a instalação, use:
-#   docker compose up -d     (subir os serviços)
-#   docker compose down      (parar os serviços)
+# Ou via comando único (curl):
+#   curl -fsSL https://raw.githubusercontent.com/MarceloVichar/base-banco-sql-docker/main/setup.sh | bash
 #
 set -euo pipefail
 
@@ -18,6 +18,8 @@ RED='\033[0;31m'
 GREEN='\033[0;32m'
 YELLOW='\033[1;33m'
 BLUE='\033[0;34m'
+CYAN='\033[0;36m'
+BOLD='\033[1m'
 NC='\033[0m'
 
 log_info()    { echo -e "${BLUE}[INFO]${NC}  $*"; }
@@ -25,37 +27,37 @@ log_ok()      { echo -e "${GREEN}[OK]${NC}    $*"; }
 log_warn()    { echo -e "${YELLOW}[AVISO]${NC} $*"; }
 log_error()   { echo -e "${RED}[ERRO]${NC}  $*"; }
 
+echo ""
+echo -e "${CYAN}╔══════════════════════════════════════════════════════╗${NC}"
+echo -e "${CYAN}║   Instalador e Verificador Docker + Docker Compose   ║${NC}"
+echo -e "${CYAN}║   UTFPR — Banco de Dados Relacional                  ║${NC}"
+echo -e "${CYAN}╚══════════════════════════════════════════════════════╝${NC}"
+echo ""
+
 # ──────────────────────────────────────────────────
-# Verificação de privilégios
+# 1. Verificação de privilégios
 # ──────────────────────────────────────────────────
 if [[ $EUID -eq 0 ]]; then
-    log_error "Não execute este script como root (sudo ./setup.sh)."
-    log_error "Execute como usuário normal: ./setup.sh"
-    log_error "O script pedirá sudo quando necessário."
+    log_error "Não execute este script diretamente como root (ex: sudo ./setup.sh)."
+    log_error "Execute como seu usuário normal. O script solicitará sudo quando necessário."
     exit 1
 fi
 
-log_info "Solicitando permissões de administrador..."
-sudo -v || { log_error "Falha ao obter permissões sudo."; exit 1; }
+log_info "Verificando permissões de administrador (sudo)..."
+if ! sudo -v; then
+    log_error "Falha ao obter privilégios de sudo. Abortando."
+    exit 1
+fi
 
 # Manter sudo ativo durante a execução
 while true; do sudo -n true; sleep 50; kill -0 "$$" || exit; done 2>/dev/null &
 SUDO_KEEPALIVE_PID=$!
-trap 'kill $SUDO_KEEPALIVE_PID 2>/dev/null' EXIT
-
-SCRIPT_DIR="$(cd "$(dirname "${BASH_SOURCE[0]}")" && pwd)"
-
-echo ""
-echo "╔══════════════════════════════════════════════════════╗"
-echo "║   Instalação Docker + Banco de Dados                 ║"
-echo "║   Linux Mint (baseado em Ubuntu)                     ║"
-echo "╚══════════════════════════════════════════════════════╝"
-echo ""
+trap 'kill $SUDO_KEEPALIVE_PID 2>/dev/null || true' EXIT
 
 # ──────────────────────────────────────────────────
-# 1. Detectar codename do Ubuntu base
+# 2. Detecção do Sistema Operacional
 # ──────────────────────────────────────────────────
-log_info "Detectando distribuição..."
+log_info "Detectando sistema operacional..."
 
 if [[ ! -f /etc/os-release ]]; then
     log_error "Arquivo /etc/os-release não encontrado. Distribuição não suportada."
@@ -65,195 +67,192 @@ fi
 # shellcheck source=/dev/null
 source /etc/os-release
 
-CODENAME="${UBUNTU_CODENAME:-$VERSION_CODENAME}"
+DISTRO_ID="${ID:-ubuntu}"
+DISTRO_NAME="${PRETTY_NAME:-Linux}"
+
+# Detectar codename correto (especialmente para Linux Mint e Pop!_OS)
+CODENAME="${UBUNTU_CODENAME:-${VERSION_CODENAME:-}}"
+if [[ -z "$CODENAME" ]] && command -v lsb_release &>/dev/null; then
+    CODENAME="$(lsb_release -cs 2>/dev/null || true)"
+fi
 
 if [[ -z "$CODENAME" ]]; then
-    log_error "Não foi possível detectar o codename do Ubuntu base."
-    log_error "Verifique se está usando Linux Mint ou Ubuntu."
-    exit 1
+    CODENAME="noble" # Fallback para Ubuntu 24.04 LTS se não detectar
 fi
 
-log_ok "Distribuição: $PRETTY_NAME"
-log_ok "Codename Ubuntu base: $CODENAME"
+ARCH="$(dpkg --print-architecture 2>/dev/null || uname -m)"
+if [[ "$ARCH" == "x86_64" ]]; then
+    ARCH="amd64"
+elif [[ "$ARCH" == "aarch64" ]]; then
+    ARCH="arm64"
+fi
 
-# Verificar arquitetura
-ARCH="$(dpkg --print-architecture)"
-log_ok "Arquitetura: $ARCH"
+log_ok "Sistema: $DISTRO_NAME"
+log_ok "Base: $DISTRO_ID ($CODENAME) | Arquitetura: $ARCH"
 
 # ──────────────────────────────────────────────────
-# 2. Remover versões antigas / conflitantes
+# 3. Verificação prévia: Docker já está instalado?
 # ──────────────────────────────────────────────────
-log_info "Removendo pacotes antigos/conflitantes do Docker (se existirem)..."
+NEED_INSTALL=false
 
-CONFLICTING_PACKAGES=(
-    docker.io
-    docker-doc
-    docker-compose
-    docker-compose-v2
-    podman-docker
-    containerd
-    runc
-)
-
-PACKAGES_TO_REMOVE=()
-for pkg in "${CONFLICTING_PACKAGES[@]}"; do
-    if dpkg -l "$pkg" &>/dev/null; then
-        PACKAGES_TO_REMOVE+=("$pkg")
-    fi
-done
-
-if [[ ${#PACKAGES_TO_REMOVE[@]} -gt 0 ]]; then
-    log_warn "Removendo: ${PACKAGES_TO_REMOVE[*]}"
-    sudo apt-get remove -y "${PACKAGES_TO_REMOVE[@]}" || true
-    sudo apt-get autoremove -y || true
+if command -v docker &>/dev/null && docker compose version &>/dev/null; then
+    CURRENT_DOCKER_VER="$(docker --version 2>/dev/null || echo '')"
+    CURRENT_COMPOSE_VER="$(docker compose version 2>/dev/null || echo '')"
+    log_ok "Docker já instalado: $CURRENT_DOCKER_VER"
+    log_ok "Docker Compose já instalado: $CURRENT_COMPOSE_VER"
+    log_info "Pulando etapa de instalação de pacotes..."
 else
-    log_ok "Nenhum pacote conflitante encontrado."
+    NEED_INSTALL=true
 fi
 
 # ──────────────────────────────────────────────────
-# 3. Instalar dependências necessárias
+# 4. Instalação do Docker (se necessário)
 # ──────────────────────────────────────────────────
-log_info "Instalando dependências..."
+if [ "$NEED_INSTALL" = true ]; then
+    log_info "Iniciando instalação oficial do Docker Engine e Compose..."
 
-DEPENDENCIES=(ca-certificates curl gnupg lsb-release)
+    # Remover versões antigas ou conflitantes
+    log_info "Removendo possíveis pacotes conflitantes..."
+    CONFLICTING_PACKAGES=(
+        docker.io
+        docker-doc
+        docker-compose
+        docker-compose-v2
+        podman-docker
+        containerd
+        runc
+    )
+    PACKAGES_TO_REMOVE=()
+    for pkg in "${CONFLICTING_PACKAGES[@]}"; do
+        if dpkg -l "$pkg" &>/dev/null; then
+            PACKAGES_TO_REMOVE+=("$pkg")
+        fi
+    done
 
-for dep in "${DEPENDENCIES[@]}"; do
-    if dpkg -s "$dep" &>/dev/null; then
-        log_ok "$dep já está instalado."
-    else
-        log_info "Instalando $dep..."
-        sudo apt-get update -qq
-        sudo apt-get install -y "$dep"
-        log_ok "$dep instalado."
+    if [[ ${#PACKAGES_TO_REMOVE[@]} -gt 0 ]]; then
+        log_warn "Removendo pacotes obsoletos: ${PACKAGES_TO_REMOVE[*]}"
+        sudo apt-get remove -y "${PACKAGES_TO_REMOVE[@]}" >/dev/null 2>&1 || true
     fi
-done
 
-# ──────────────────────────────────────────────────
-# 4. Adicionar chave GPG oficial do Docker
-# ──────────────────────────────────────────────────
-log_info "Configurando chave GPG do Docker..."
+    # Instalar dependências
+    log_info "Instalando pré-requisitos do apt..."
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq ca-certificates curl gnupg lsb-release >/dev/null
 
-sudo install -m 0755 -d /etc/apt/keyrings
+    # Configurar chave GPG oficial do Docker
+    log_info "Configurando chave GPG oficial do Docker..."
+    sudo install -m 0755 -d /etc/apt/keyrings
+    sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
+    sudo chmod a+r /etc/apt/keyrings/docker.asc
 
-if [[ -f /etc/apt/keyrings/docker.asc ]]; then
-    log_warn "Chave GPG já existe. Atualizando..."
-    sudo rm -f /etc/apt/keyrings/docker.asc
+    # Adicionar repositório oficial
+    log_info "Adicionando repositório oficial do Docker..."
+    echo "deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${CODENAME} stable" | \
+        sudo tee /etc/apt/sources.list.d/docker.list > /dev/null
+
+    # Atualizar repositório e instalar
+    log_info "Instalando Docker Engine, CLI, containerd e Docker Compose Plugin..."
+    sudo apt-get update -qq
+    sudo apt-get install -y -qq \
+        docker-ce \
+        docker-ce-cli \
+        containerd.io \
+        docker-buildx-plugin \
+        docker-compose-plugin >/dev/null
+
+    log_ok "Pacotes do Docker instalados com sucesso!"
 fi
 
-sudo curl -fsSL https://download.docker.com/linux/ubuntu/gpg -o /etc/apt/keyrings/docker.asc
-sudo chmod a+r /etc/apt/keyrings/docker.asc
-log_ok "Chave GPG do Docker configurada."
-
 # ──────────────────────────────────────────────────
-# 5. Adicionar repositório apt do Docker
+# 5. Configurar Grupo Docker e Permissões de Usuário
 # ──────────────────────────────────────────────────
-log_info "Adicionando repositório Docker..."
-
-# Mint usa UBUNTU_CODENAME, garantir que usamos o codename correto
-sudo tee /etc/apt/sources.list.d/docker.list > /dev/null <<EOF
-deb [arch=${ARCH} signed-by=/etc/apt/keyrings/docker.asc] https://download.docker.com/linux/ubuntu ${CODENAME} stable
-EOF
-
-log_ok "Repositório adicionado: docker.list"
-
-log_info "Atualizando lista de pacotes..."
-sudo apt-get update -qq
-log_ok "Lista de pacotes atualizada."
-
-# ──────────────────────────────────────────────────
-# 6. Instalar Docker Engine + Docker Compose
-# ──────────────────────────────────────────────────
-log_info "Instalando Docker Engine, CLI, containerd, Buildx e Compose..."
-
-sudo apt-get install -y \
-    docker-ce \
-    docker-ce-cli \
-    containerd.io \
-    docker-buildx-plugin \
-    docker-compose-plugin
-
-log_ok "Docker Engine e plugins instalados."
-
-# ──────────────────────────────────────────────────
-# 7. Configurar grupo docker e permissões
-# ──────────────────────────────────────────────────
-log_info "Configurando permissões do Docker..."
+log_info "Configurando permissões do usuário '$USER'..."
 
 if ! getent group docker &>/dev/null; then
     sudo groupadd docker
     log_ok "Grupo 'docker' criado."
-else
-    log_ok "Grupo 'docker' já existe."
 fi
 
+USER_IN_GROUP=false
 if id -nG "$USER" | grep -qw docker; then
+    USER_IN_GROUP=true
     log_ok "Usuário '$USER' já pertence ao grupo 'docker'."
 else
     sudo usermod -aG docker "$USER"
     log_ok "Usuário '$USER' adicionado ao grupo 'docker'."
 fi
 
-# Corrigir permissões do diretório .docker se existir
+# Ajustar permissões do ~/.docker se existir
 if [[ -d "$HOME/.docker" ]]; then
-    sudo chown "$USER":"$USER" "$HOME/.docker" -R
-    sudo chmod g+rwx "$HOME/.docker" -R
-    log_ok "Permissões de ~/.docker corrigidas."
+    sudo chown -R "$USER":"$USER" "$HOME/.docker" 2>/dev/null || true
+    sudo chmod -R g+rwx "$HOME/.docker" 2>/dev/null || true
 fi
 
 # ──────────────────────────────────────────────────
-# 8. Habilitar Docker na inicialização + iniciar
+# 6. Iniciar e Habilitar o Serviço
 # ──────────────────────────────────────────────────
-log_info "Habilitando Docker para iniciar com o sistema..."
+log_info "Verificando serviço do Docker (systemd)..."
 
-sudo systemctl enable docker.service
-sudo systemctl enable containerd.service
-log_ok "Docker habilitado no boot."
-
-log_info "Iniciando serviço Docker..."
-sudo systemctl start docker
-log_ok "Docker iniciado."
-
-# ──────────────────────────────────────────────────
-# 9. Verificar instalação
-# ──────────────────────────────────────────────────
-echo ""
-log_info "Verificando instalação..."
-
-DOCKER_VERSION="$(docker --version 2>/dev/null || echo 'não encontrado')"
-COMPOSE_VERSION="$(docker compose version 2>/dev/null || echo 'não encontrado')"
-
-log_ok "Docker:  $DOCKER_VERSION"
-log_ok "Compose: $COMPOSE_VERSION"
-
-log_info "Testando com hello-world..."
-if sg docker -c "docker run --rm hello-world" &>/dev/null; then
-    log_ok "Docker está funcionando corretamente!"
+if ! systemctl is-enabled docker.service &>/dev/null; then
+    sudo systemctl enable docker.service >/dev/null 2>&1
+    sudo systemctl enable containerd.service >/dev/null 2>&1
+    log_ok "Docker habilitado para iniciar no boot."
 else
-    log_error "Falha ao executar hello-world. Verifique os logs: sudo journalctl -u docker"
-    exit 1
+    log_ok "Docker já habilitado na inicialização."
+fi
+
+if ! systemctl is-active docker.service &>/dev/null; then
+    log_info "Iniciando serviço do Docker..."
+    sudo systemctl start docker
+    log_ok "Serviço Docker iniciado."
+else
+    log_ok "Serviço Docker já está em execução."
 fi
 
 # ──────────────────────────────────────────────────
-# Resumo final
+# 7. Validação Final
 # ──────────────────────────────────────────────────
 echo ""
-echo "╔══════════════════════════════════════════════════════╗"
-echo "║              INSTALAÇÃO CONCLUÍDA!                   ║"
-echo "╠══════════════════════════════════════════════════════╣"
-echo "║                                                      ║"
-echo "║  Docker:    $DOCKER_VERSION"
-echo "║  Compose:   $COMPOSE_VERSION"
-echo "║                                                      ║"
-echo "║  Ativando grupo docker no terminal atual...          ║"
-echo "║  (ao sair deste shell, você retorna ao anterior)     ║"
-echo "║                                                      ║"
-echo "║  Na pasta do projeto, execute:                       ║"
-echo "║     docker compose up -d                             ║"
-echo "║                                                      ║"
-echo "║  Consulte o README.md para mais detalhes.            ║"
-echo "║                                                      ║"
-echo "╚══════════════════════════════════════════════════════╝"
+log_info "Executando teste de integridade..."
+
+DOCKER_FINAL_VER="$(docker --version 2>/dev/null || sudo docker --version 2>/dev/null || echo 'indisponível')"
+COMPOSE_FINAL_VER="$(docker compose version 2>/dev/null || sudo docker compose version 2>/dev/null || echo 'indisponível')"
+
+log_ok "Docker:         $DOCKER_FINAL_VER"
+log_ok "Docker Compose: $COMPOSE_FINAL_VER"
+
+# Teste com hello-world
+if sudo docker run --rm hello-world >/dev/null 2>&1; then
+    log_ok "Teste do container 'hello-world': SUCESSO!"
+else
+    log_warn "Não foi possível rodar o container de teste. Verifique sua conexão à internet."
+fi
+
+# ──────────────────────────────────────────────────
+# 8. Resumo e Instruções
+# ──────────────────────────────────────────────────
+echo ""
+echo -e "${GREEN}╔══════════════════════════════════════════════════════╗${NC}"
+echo -e "${GREEN}║           TUDO PRONTO PARA AS AULAS!                 ║${NC}"
+echo -e "${GREEN}╠══════════════════════════════════════════════════════╣${NC}"
+echo -e "║                                                      ║"
+echo -e "║  ${BOLD}Para subir o banco TechStore e o phpMyAdmin:${NC}        ║"
+echo -e "║     ${CYAN}docker compose up -d${NC}                             ║"
+echo -e "║                                                      ║"
+echo -e "║  ${BOLD}Acesse no navegador:${NC}                                ║"
+echo -e "║     ${CYAN}http://localhost:8080${NC} (phpMyAdmin)               ║"
+echo -e "║     ${CYAN}http://localhost:8081${NC} (Excalidraw)               ║"
+echo -e "║                                                      ║"
+if [ "$USER_IN_GROUP" = false ]; then
+echo -e "║  ${YELLOW}IMPORTANTE:${NC} Para aplicar o grupo docker sem sudo:   ║"
+echo -e "║  Execute: ${BOLD}newgrp docker${NC} ou faça logout/login.         ║"
+fi
+echo -e "║                                                      ║"
+echo -e "${GREEN}╚══════════════════════════════════════════════════════╝${NC}"
 echo ""
 
-log_ok "Entrando em shell com grupo 'docker' ativo..."
-exec newgrp docker
+# Se executado interativamente no terminal e o usuário acabou de ser adicionado ao grupo, ativar grupo
+if [ -t 0 ] && [ "$USER_IN_GROUP" = false ]; then
+    log_info "Ativando grupo 'docker' na sessão atual..."
+    exec newgrp docker
+fi

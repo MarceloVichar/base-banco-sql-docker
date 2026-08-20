@@ -4,21 +4,36 @@ Ambiente pré-configurado com **Docker**, **MySQL 8**, **phpMyAdmin** e **Excali
 
 ---
 
-## 🚀 Como Iniciar
+## 🚀 Instalação e Inicialização
 
-### 1. Pré-requisito
-Certifique-se de ter o **Docker** e o **Docker Compose** instalados na máquina.  
-*(Em ambiente Linux, você pode executar uma única vez o script `./setup.sh` para instalar automaticamente).*
+### 1. Instalação do Docker (Comando único para Ubuntu / Linux Mint)
+
+Se você ainda não tem o Docker instalado na máquina, execute este comando único no terminal:
+
+```bash
+curl -fsSL https://raw.githubusercontent.com/MarceloVichar/base-banco-sql-docker/main/setup.sh | bash
+```
+
+> **Nota:** O script verifica automaticamente o que já está instalado (pulando o que não precisa), instala os pacotes oficiais do Docker Engine + Docker Compose, configura as permissões de usuário e valida o funcionamento.
+
+Se já tiver clonado este repositório, você também pode executar:
+```bash
+./setup.sh
+```
+
+---
 
 ### 2. Subir os serviços
-No terminal, dentro da pasta `ambiente/`, execute:
+
+Para iniciar o banco de dados TechStore e o phpMyAdmin:
 
 ```bash
 docker compose up -d
 ```
 
 ### 3. Parar os serviços
-Para parar o ambiente sem perder suas alterações ou dados criados em aula:
+
+Para parar os containers sem perder suas alterações ou dados criados em aula:
 
 ```bash
 docker compose down
