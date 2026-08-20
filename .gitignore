@@ -1,0 +1,17 @@
+# Arquivos de sistema
+.DS_Store
+Thumbs.db
+
+# Dumps e arquivos temporários de banco
+*.dump
+*.sql.bak
+*.log
+
+# IDEs e editores
+.idea/
+.vscode/
+*.swp
+*.swo
+
+# Docker
+.docker/
