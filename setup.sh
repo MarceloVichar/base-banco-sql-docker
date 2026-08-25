@@ -182,7 +182,12 @@ else
     log_ok "Usuário '$USER' adicionado ao grupo 'docker'."
 fi
 
-# Ajustar permissões do ~/.docker se existir
+# Ajustar permissões do socket do Docker e ~/.docker
+if [[ -S /var/run/docker.sock ]]; then
+    sudo chown root:docker /var/run/docker.sock
+    sudo chmod 660 /var/run/docker.sock
+fi
+
 if [[ -d "$HOME/.docker" ]]; then
     sudo chown -R "$USER":"$USER" "$HOME/.docker" 2>/dev/null || true
     sudo chmod -R g+rwx "$HOME/.docker" 2>/dev/null || true
@@ -222,7 +227,7 @@ log_ok "Docker:         $DOCKER_FINAL_VER"
 log_ok "Docker Compose: $COMPOSE_FINAL_VER"
 
 # Teste com hello-world
-if sudo docker run --rm hello-world >/dev/null 2>&1; then
+if sg docker -c "docker run --rm hello-world" >/dev/null 2>&1 || sudo docker run --rm hello-world >/dev/null 2>&1; then
     log_ok "Teste do container 'hello-world': SUCESSO!"
 else
     log_warn "Não foi possível rodar o container de teste. Verifique sua conexão à internet."
@@ -237,22 +242,23 @@ echo -e "${GREEN}║           TUDO PRONTO PARA AS AULAS!                 ║${N
 echo -e "${GREEN}╠══════════════════════════════════════════════════════╣${NC}"
 echo -e "║                                                      ║"
 echo -e "║  ${BOLD}Para subir o banco TechStore e o phpMyAdmin:${NC}        ║"
-echo -e "║     ${CYAN}docker compose up -d${NC}                             ║"
+echo -e "║     ${CYAN}./iniciar.sh${NC}                                     ║"
+echo -e "║     ${CYAN}(ou docker compose up -d)${NC}                        ║"
 echo -e "║                                                      ║"
 echo -e "║  ${BOLD}Acesse no navegador:${NC}                                ║"
 echo -e "║     ${CYAN}http://localhost:8080${NC} (phpMyAdmin)               ║"
 echo -e "║     ${CYAN}http://localhost:8081${NC} (Excalidraw)               ║"
 echo -e "║                                                      ║"
 if [ "$USER_IN_GROUP" = false ]; then
-echo -e "║  ${YELLOW}IMPORTANTE:${NC} Para aplicar o grupo docker sem sudo:   ║"
+echo -e "║  ${YELLOW}DICA:${NC} Se abrir um NOVO terminal e der erro:         ║"
 echo -e "║  Execute: ${BOLD}newgrp docker${NC} ou faça logout/login.         ║"
 fi
 echo -e "║                                                      ║"
 echo -e "${GREEN}╚══════════════════════════════════════════════════════╝${NC}"
 echo ""
 
-# Se executado interativamente no terminal e o usuário acabou de ser adicionado ao grupo, ativar grupo
-if [ -t 0 ] && [ "$USER_IN_GROUP" = false ]; then
+# Se executado interativamente no terminal, ativar grupo docker
+if [ -t 0 ]; then
     log_info "Ativando grupo 'docker' na sessão atual..."
-    exec newgrp docker
+    exec sg docker -c "bash"
 fi

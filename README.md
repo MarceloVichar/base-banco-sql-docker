@@ -4,77 +4,69 @@ Ambiente pré-configurado com **Docker**, **MySQL 8**, **phpMyAdmin** e **Excali
 
 ---
 
-> [!IMPORTANT]
-> ### ⚠️ Você ainda NÃO tem o Docker instalado na máquina?
-> Se você está em um computador novo, no laboratório ou no seu notebook pessoal com **Ubuntu / Linux Mint** e ainda não possui o Docker e Docker Compose instalados, você **DEVE** executar o script de instalação automatizada antes de tentar rodar o projeto.
-
----
-
 ## ⚡ Passo 1: Instalação e Configuração do Docker (Apenas 1 vez por máquina)
 
-Escolha **uma das duas formas** abaixo para instalar e configurar tudo automaticamente:
-
-### Opção A: Comando único direto da internet (Mais rápido)
-Abra o terminal e execute:
+Se você está em um computador do laboratório ou no seu notebook pessoal com **Ubuntu / Linux Mint**, execute o instalador automatizado que configura todas as permissões de usuário:
 
 ```bash
-curl -fsSL https://raw.githubusercontent.com/MarceloVichar/base-banco-sql-docker/main/setup.sh | bash
-```
+# 1. Conceder permissão de execução a todos os scripts
+chmod +x *.sh
 
-### Opção B: Executar o arquivo local (Se você já clonou este repositório)
-Se você já clonou ou baixou os arquivos, é necessário conceder permissão de execução ao script antes de rodar:
-
-```bash
-# 1. Conceder permissão de execução ao script
-chmod +x setup.sh
-
-# 2. Executar o instalador
+# 2. Executar o instalador (solicitará sua senha de sudo apenas se o Docker não estiver instalado)
 ./setup.sh
 ```
 
-### 🔑 O que o script faz e como funcionam as permissões:
-- **Verificações inteligentes:** Se o Docker já estiver instalado e funcionando, ele pula as etapas de download e apenas valida o ambiente.
-- **Permissão de usuário (Grupo Docker):** O script adiciona automaticamente o seu usuário ao grupo `docker`. Isso permite que você execute comandos como `docker compose up -d` **sem precisar de `sudo`**.
-- **Aplicar permissão:** Se o instalador solicitar, basta rodar `newgrp docker` no terminal ou fazer logout/login na sua conta do sistema.
+### 🔑 Como funciona a permissão sem `sudo` no Ubuntu:
+O script adiciona automaticamente o seu usuário ao grupo `docker` e ajusta as permissões do socket `/var/run/docker.sock`.
+- **Se abrir um novo terminal e der erro de permissão**, basta rodar uma única vez:
+  ```bash
+  newgrp docker
+  ```
+  *(Ou faça logout e login na sua sessão do sistema)*.
 
 ---
 
-## 🚀 Passo 2: Subir o Banco TechStore e Serviços
+## 🚀 Passo 2: Subir o Ambiente Completo com 1 Comando
 
-Com o Docker instalado, dentro da pasta do projeto, execute:
+Com o terminal aberto dentro da pasta `ambiente/`, execute:
 
 ```bash
-docker compose up -d
+./iniciar.sh
 ```
 
-### Parar os serviços
-Para parar os containers sem perder suas alterações ou dados criados em aula:
+> [!NOTE]
+> O script `./iniciar.sh` possui um mecanismo que **libera automaticamente as portas 3306, 8080 e 8081 antes de iniciar**, evitando qualquer erro de conflito de portas com outros serviços MySQL locais no Ubuntu.
+
+### 🛑 Parar os serviços
+Para pausar os containers sem perder seus dados, tabelas ou exercícios criados em aula:
 
 ```bash
-docker compose down
+./parar.sh
+```
+
+### 🔄 Resetar para o estado original (TechStore de fábrica)
+Se você quiser limpar todas as alterações e recriar o banco do zero a partir do [`init.sql`](init.sql):
+
+```bash
+./reset.sh
 ```
 
 ---
 
-## 🌐 Serviços e Acessos
+## 🌐 Serviços e Acessos Web
 
-| Serviço | Endereço | Descrição | Credenciais |
+| Serviço / Ferramenta | Endereço Web / Conexão | Finalidade | Credenciais |
 | :--- | :--- | :--- | :--- |
-| **phpMyAdmin** | [http://localhost:8080](http://localhost:8080) | Interface web visual para gerenciar o MySQL | Já conecta autenticado |
+| **phpMyAdmin** | [http://localhost:8080](http://localhost:8080) | Interface visual para gerenciar o MySQL e rodar queries | Conecta autenticado automaticamente |
 | **Excalidraw** | [http://localhost:8081](http://localhost:8081) | Quadro branco para desenho de DER e modelo lógico | Sem necessidade de login |
-| **MySQL 8** | `localhost:3306` | Porta direta para conexão via IDEs ou terminal | Usuário: `root` \| Senha: `root`<br>Usuário: `aluno` \| Senha: `aluno123` |
+| **MySQL 8 (Conexão direta)** | `localhost:3306` | Para DBeaver, DataGrip, VS Code ou terminal | **Aluno:** `aluno` / `aluno123`<br>**Admin:** `root` / `root` |
 
 ---
 
 ## 💾 Persistência de Dados & Inicialização
 
 - **Primeira execução:** O MySQL executa automaticamente o script [`init.sql`](init.sql), criando o banco de dados `techstore`, todas as tabelas e o dataset completo.
-- **Persistência garantida:** Os dados são armazenados no volume Docker nomeado `techstore_mysql_data`. Suas tabelas criadas em aula, inserts e alterações **NÃO** serão apagadas ao reiniciar o computador ou dar `docker compose down`.
-- **Como resetar para o estado de fábrica:** Caso queira limpar tudo e voltar ao banco de dados original do início da disciplina:
-  ```bash
-  ./reset.sh
-  ```
-  *(Ou manualmente: `docker compose down -v && docker compose up -d`)*.
+- **Persistência garantida:** Os dados são armazenados no volume Docker nomeado `techstore_mysql_data`. Suas tabelas criadas em aula, inserts e alterações **NÃO** serão apagadas ao reiniciar o computador ou dar `./parar.sh`.
 
 ---
 
